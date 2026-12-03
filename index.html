@@ -42,6 +42,10 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}
 #ovt{position:absolute;right:12px;bottom:12px;background:rgba(16,20,24,.85);color:#fff;border-color:#4a5560;min-height:44px}
 #ovt[aria-pressed=false]{background:#ffd23f;color:#101418;border-color:#ffd23f}
 #ovt[hidden]{display:none}
+#bctl{position:absolute;right:12px;bottom:64px;display:flex;align-items:center;gap:6px;background:rgba(16,20,24,.85);color:#fff;padding:6px;border-radius:10px}
+#bctl[hidden]{display:none}
+#bctl button{min-height:44px;min-width:44px;padding:0;font-size:24px;line-height:1;background:#2a323a;color:#fff;border-color:#4a5560}
+#bctl span{min-width:86px;text-align:center;font-size:14px;font-weight:600}
 #hint{position:absolute;top:12px;left:12px;right:12px;background:rgba(16,20,24,.85);color:#fff;padding:8px 12px;border-radius:8px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #hint:empty{display:none}
 #hint button{min-height:34px;padding:5px 12px}
@@ -85,6 +89,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600}
     <div id="empty"><div><h2>Enter a Virginia address</h2><div>The tool finds the parcel, pulls the latest state aerial photos, and measures lots, concrete, sidewalks and grass.</div><ul id="recent"></ul></div></div>
     <div id="hint"></div>
     <div id="status"></div>
+    <div id="bctl" class="noprint" hidden><button id="bminus" aria-label="Smaller brush">−</button><span id="bval" aria-live="polite"></span><button id="bplus" aria-label="Bigger brush">+</button></div>
     <button id="ovt" class="noprint" hidden aria-pressed="true" title="Show or hide the colors (H key)">Hide colors</button>
   </div>
   <aside id="side">
@@ -126,7 +131,7 @@ async function getJSON(u,ms){const ac=new AbortController(),to=ms?setTimeout(()=
 async function getImg(u){const r=await fetch(u);if(!r.ok)throw new Error('Imagery error '+r.status);return createImageBitmap(await r.blob())}
 
 // ---------- state ----------
-const S={mode:'empty',parcels:[],sel:new Set(),view:{s:1,tx:0,ty:0},tool:'pan',brushCls:3,wandTol:1.6,brushFt:6,opacity:.6,showOv:true,hidden:new Set(),undo:[],
+const S={mode:'empty',parcels:[],sel:new Set(),view:{s:1,tx:0,ty:0},tool:'pan',brushCls:3,wandTol:1.6,brushFt:6,hover:null,meas:{pts:[],closed:false,saved:[]},opacity:.6,showOv:true,hidden:new Set(),undo:[],
   rates:store.get('rates',{lot:12,walk:4,width:5}),params:{veg:.05,conc:165}};
 const cv=$('#map'),ctx=cv.getContext('2d');
 
@@ -206,7 +211,7 @@ async function measure(){
     S.base=rgbB;
     status('Detecting surfaces…');await tick();
     classify();
-    S.mode='result';S.tool='pan';fit();status('');renderSide();saveRecent();
+    S.mode='result';S.tool='pan';S.meas={pts:[],closed:false,saved:[]};fit();status('');renderSide();saveRecent();
   }catch(e){status('');S.mode='select';hint(esc(e.message)+' <button id="back">Back</button>');$('#back').onclick=showSelectHint}
 }
 
@@ -292,13 +297,37 @@ function fit(){const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.wid
   const iw=S.mode==='result'?S.W:1000,ih=S.mode==='result'?S.H:1000,s=Math.min(r.width/iw,r.height/ih)*.94;S.view={s,tx:(r.width-iw*s)/2,ty:(r.height-ih*s)/2};draw()}
 function draw(){const dpr=devicePixelRatio||1,{s,tx,ty}=S.view;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);if(!S.base)return;
   ctx.setTransform(dpr*s,0,0,dpr*s,dpr*tx,dpr*ty);ctx.imageSmoothingQuality='high';
-  $('#ovt').hidden=S.mode!=='result';
+  $('#ovt').hidden=S.mode!=='result';$('#bctl').hidden=!(S.mode==='result'&&S.tool==='paint');$('#bval').textContent=`Brush ${S.brushFt} ft`;
   if(S.mode==='result'){ctx.drawImage(S.base,0,0,S.W,S.H);if(S.ovc&&S.showOv){ctx.globalAlpha=S.opacity;ctx.drawImage(S.ovc,0,0);ctx.globalAlpha=1}
-    outline(S.parcels.filter(p=>S.selIds.includes(p.id)),S.bb,S.res,'#ff8a00',null)}
+    outline(S.parcels.filter(p=>S.selIds.includes(p.id)),S.bb,S.res,'#ff8a00',null);
+    drawMeas();
+    if(S.tool==='paint'&&S.hover){const r=S.brushFt/3.2808/S.gres/2;ctx.beginPath();ctx.arc(S.hover[0],S.hover[1],r,0,7);ctx.lineWidth=2/s;ctx.strokeStyle='#fff';ctx.stroke();ctx.setLineDash([4/s,4/s]);ctx.strokeStyle='#000';ctx.stroke();ctx.setLineDash([])}}
   else{ctx.drawImage(S.base,0,0,1000,1000);outline(S.parcels.filter(p=>p.id!=='Custom boundary'),S.ovBB,S.ovRes,'#ffffff',S.draft?new Set():S.sel);
     if(S.draft&&S.draft.length){const s=S.view.s;ctx.beginPath();S.draft.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));if(S.draft.length>2)ctx.closePath();
       ctx.fillStyle='rgba(255,138,0,.25)';if(S.draft.length>2)ctx.fill();ctx.lineWidth=3/s;ctx.strokeStyle='#ff8a00';ctx.stroke();
       ctx.fillStyle='#fff';S.draft.forEach(([a,b])=>{ctx.beginPath();ctx.arc(a,b,5/s,0,7);ctx.fill();ctx.stroke()})}}}
+const FTPX=()=>S.gres*3.2808;
+function polyLen(pts,closed){let L=0;for(let i=1;i<pts.length;i++)L+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);if(closed&&pts.length>2)L+=Math.hypot(pts[0][0]-pts.at(-1)[0],pts[0][1]-pts.at(-1)[1]);return L*FTPX()}
+function polyArea(pts){let a=0;for(let i=0,j=pts.length-1;i<pts.length;j=i++)a+=(pts[j][0]+pts[i][0])*(pts[j][1]-pts[i][1]);return Math.abs(a/2)*FTPX()**2}
+function drawMeas(){const s=S.view.s,M=S.meas,dpr=devicePixelRatio||1;
+  const line=(pts,closed,col,w)=>{if(!pts.length)return;ctx.beginPath();pts.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));if(closed&&pts.length>2){ctx.closePath();ctx.fillStyle='rgba(255,210,63,.18)';ctx.fill()}
+    ctx.lineWidth=(w+2)/s;ctx.strokeStyle='#000';ctx.stroke();ctx.lineWidth=w/s;ctx.strokeStyle=col;ctx.stroke()};
+  M.saved.forEach(m=>line(m.pts,m.closed,'#ffe48a',2.5));line(M.pts,M.closed,'#ffd23f',3);
+  M.pts.forEach(([a,b])=>{ctx.beginPath();ctx.arc(a,b,5/s,0,7);ctx.fillStyle='#ffd23f';ctx.fill();ctx.lineWidth=1.5/s;ctx.strokeStyle='#000';ctx.stroke()});
+  // labels in screen space so they stay readable at any zoom
+  const lab=[];const add=(pts,closed)=>{const n=pts.length;for(let i=1;i<n+(closed&&n>2?1:0);i++){const a=pts[i-1],b=pts[i%n];const L=Math.hypot(b[0]-a[0],b[1]-a[1])*FTPX();if(L*s/FTPX()<40)continue;lab.push([(a[0]+b[0])/2,(a[1]+b[1])/2,fmt(L)+' ft'])}};
+  add(M.pts,M.closed);M.saved.forEach((m,i)=>{const c=m.pts.reduce((o,p)=>[o[0]+p[0]/m.pts.length,o[1]+p[1]/m.pts.length],[0,0]);lab.push([c[0],c[1],`#${i+1} · ${fmt(m.len)} ft`])});
+  if(!lab.length)return;ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.font='600 13px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const[x,y,t]of lab){const X=S.view.tx+x*s,Y=S.view.ty+y*s,w=ctx.measureText(t).width+10;ctx.fillStyle='rgba(16,20,24,.85)';ctx.fillRect(X-w/2,Y-10,w,20);ctx.fillStyle='#ffd23f';ctx.fillText(t,X,Y)}ctx.restore()}
+function measHint(){const M=S.meas;if(S.tool!=='ruler'){if($('#mUndo'))hint('');return}
+  const L=polyLen(M.pts,M.closed);
+  hint(`<span>${M.pts.length<2?'Tap points along what you want to measure.':`<b>${M.closed?'Perimeter':'Length'}: ${fmt(L)} ft</b>${M.closed&&M.pts.length>2?` · Area: ${fmt(polyArea(M.pts))} sq ft`:''}`}</span><button id="mUndo" ${M.pts.length?'':'disabled'}>Undo point</button><button id="mClose" ${M.pts.length>2?'':'disabled'}>${M.closed?'Open line':'Close shape'}</button><button id="mKeep" class="pri" ${M.pts.length>1?'':'disabled'}>Keep</button><button id="mClear" ${M.pts.length?'':'disabled'}>Clear</button>`);
+  $('#mUndo').onclick=()=>{M.pts.pop();if(M.pts.length<3)M.closed=false;draw();measHint()};
+  $('#mClose').onclick=()=>{M.closed=!M.closed;draw();measHint()};
+  $('#mClear').onclick=()=>{M.pts=[];M.closed=false;draw();measHint()};
+  $('#mKeep').onclick=()=>{M.saved.push({pts:M.pts,closed:M.closed,len:polyLen(M.pts,M.closed),area:M.closed?polyArea(M.pts):0});M.pts=[];M.closed=false;draw();measHint();renderSide()}}
+function setBrush(v){S.brushFt=Math.max(1,Math.min(80,Math.round(v)));const b=$('#bs');if(b){b.value=S.brushFt;b.previousElementSibling.textContent=`Brush ${S.brushFt} ft`}
+  if(!S.hover&&S.W){const r=cv.getBoundingClientRect();S.hover=[(r.width/2-S.view.tx)/S.view.s,(r.height/2-S.view.ty)/S.view.s];clearTimeout(setBrush.t);setBrush.t=setTimeout(()=>{S.hover=null;draw()},900)}draw()}
 function outline(list,bb,res,col,sel){const s=S.view.s;
   for(const p of list){ctx.beginPath();p.rings.forEach(r=>{r.forEach(([x,y],i)=>{const a=(x-bb[0])/res,b=(bb[3]-y)/res;i?ctx.lineTo(a,b):ctx.moveTo(a,b)});ctx.closePath()});
     const on=sel?sel.has(p.id):true;if(sel&&on){ctx.fillStyle='rgba(255,138,0,.28)';ctx.fill('evenodd')}
@@ -314,7 +343,8 @@ cv.addEventListener('pointerdown',e=>{if(!S.base)return;try{cv.setPointerCapture
   if(ptrs.size===2){endPaint(drag);drag=null;const[[ax,ay],[bx,by]]=[...ptrs.values()];pinch={d:Math.hypot(bx-ax,by-ay),mx:(ax+bx)/2,my:(ay+by)/2,v:{...S.view}};return}
   drag={x:e.clientX,y:e.clientY,tx:S.view.tx,ty:S.view.ty,moved:false,paint:S.mode==='result'&&S.tool==='paint'};
   if(drag.paint){drag.changes=new Map();brush(e)}});
-cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+cv.addEventListener('pointermove',e=>{if(S.tool==='paint'&&S.mode==='result'&&ptrs.size<2){clearTimeout(setBrush.t);S.hover=toImg(e);if(!ptrs.has(e.pointerId))draw()}
+  if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);
   if(pinch&&ptrs.size===2){const r=cv.getBoundingClientRect(),[[ax,ay],[bx,by]]=[...ptrs.values()],k=Math.hypot(bx-ax,by-ay)/pinch.d,mx=(ax+bx)/2,my=(ay+by)/2,v0=pinch.v;
     const s=v0.s*k,ix=(pinch.mx-r.left-v0.tx)/v0.s,iy=(pinch.my-r.top-v0.ty)/v0.s;S.view={s,tx:mx-r.left-ix*s,ty:my-r.top-iy*s};draw();return}
   if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6)drag.moved=true;
@@ -326,8 +356,9 @@ const ptrEnd=e=>{ptrs.delete(e.pointerId);if(pinch){if(ptrs.size<2)pinch=null;dr
     if(S.draft){S.draft.push([ix,iy]);draw();return}
     const x=S.ovBB[0]+ix*S.ovRes,y=S.ovBB[3]-iy*S.ovRes;
     const p=S.parcels.find(q=>inRings(x,y,q.rings));if(p){S.sel.has(p.id)?S.sel.delete(p.id):S.sel.add(p.id);draw();renderSide()}}
-  else if(S.mode==='result'&&S.tool==='wand')wand(e)};
-cv.addEventListener('pointerup',ptrEnd);cv.addEventListener('pointercancel',ptrEnd);
+  else if(S.mode==='result'&&S.tool==='wand')wand(e);
+  else if(S.mode==='result'&&S.tool==='ruler'){S.meas.pts.push(toImg(e));draw();measHint()}};
+cv.addEventListener('pointerup',ptrEnd);cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&S.hover){S.hover=null;draw()}});cv.addEventListener('pointercancel',ptrEnd);
 function brush(e){const[ix,iy]=toImg(e),{W,H,cls,parcel}=S,r=S.brushFt/3.2808/S.gres/2,c=S.brushCls;
   const x0=Math.max(0,Math.floor(ix-r)),x1=Math.min(W,Math.ceil(ix+r)),y0=Math.max(0,Math.floor(iy-r)),y1=Math.min(H,Math.ceil(iy+r));if(x1<=x0||y1<=y0)return;
   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){if((x-ix)**2+(y-iy)**2>r*r)continue;const i=y*W+x;if(!parcel[i]||cls[i]===c||cls[i]===6)continue;if(!drag.changes.has(i))drag.changes.set(i,cls[i]);cls[i]=c}
@@ -355,9 +386,11 @@ function wand(e){const[fx,fy]=toImg(e),{W,H,cls,parcel,bldg,rgb,nd,lumS}=S,sx=Ma
   status(`Marked ${fmt(ch.size*S.px2)} sq ft as ${CL.find(z=>z[0]===c)[1]}. Too much or too little? Undo and change Detect range.`);setTimeout(()=>status(''),4000)}
 function undo(){const ch=S.undo.pop();if(!ch)return;learnFix(ch,-1);for(const[i,v]of ch)S.cls[i]=v;LM.fixes=Math.max(0,LM.fixes-1);learnSave();paintRect(0,0,S.W,S.H);draw();renderSide()}
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z'&&S.mode==='result'){e.preventDefault();undo()}
+  else if((e.key==='['||e.key===']')&&S.mode==='result'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)){e.preventDefault();setBrush(S.brushFt+(e.key===']'?(S.brushFt>=20?5:1):-(S.brushFt>20?5:1)))}
   else if((e.key==='h'||e.key==='H')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&S.mode==='result'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)){e.preventDefault();toggleOv()}});
 function toggleOv(){S.showOv=!S.showOv;const b=$('#ovt');b.setAttribute('aria-pressed',S.showOv);b.textContent=S.showOv?'Hide colors':'Show colors';draw()}
 $('#ovt').onclick=toggleOv;
+$('#bminus').onclick=()=>setBrush(S.brushFt-(S.brushFt>20?5:1));$('#bplus').onclick=()=>setBrush(S.brushFt+(S.brushFt>=20?5:1));
 new ResizeObserver(()=>{if(S.base)fit()}).observe($('#mapwrap'));
 
 // ---------- side panel ----------
@@ -383,10 +416,11 @@ function renderSide(){const el=$('#side');
   <div class="noprint">
   <h3>Fix areas</h3>
   <p class="mute"><b>Tap to detect:</b> pick a surface, then tap the map. It spreads over everything that looks like the spot you tapped. <b>Paint:</b> drag to mark by hand. Use "Not counted" for areas you don't service.</p>
-  <div class="chips"><button data-tool="pan" aria-pressed="${S.tool==='pan'}">Move map</button><button data-tool="wand" aria-pressed="${S.tool==='wand'}">Tap to detect</button><button data-tool="paint" aria-pressed="${S.tool==='paint'}">Paint</button></div>
+  <div class="chips"><button data-tool="pan" aria-pressed="${S.tool==='pan'}">Move map</button><button data-tool="wand" aria-pressed="${S.tool==='wand'}">Tap to detect</button><button data-tool="paint" aria-pressed="${S.tool==='paint'}">Paint</button><button data-tool="ruler" aria-pressed="${S.tool==='ruler'}">Measure length</button></div>
   <div class="chips" style="margin-top:8px">${CL.filter(c=>c[0]!==6).map(([id,nm,co])=>`<button data-b="${id}" aria-pressed="${S.tool!=='pan'&&S.brushCls===id}"><span class="sw" style="background:${co}"></span>${nm}</button>`).join('')}</div>
   <div class="row"><label for="wt">Detect range</label><input id="wt" type="range" min="6" max="40" value="${Math.round(S.wandTol*10)}" style="flex:1.4"></div>
-  <div class="row"><label for="bs">Brush ${S.brushFt} ft</label><input id="bs" type="range" min="2" max="40" value="${S.brushFt}" style="flex:1.4"></div>
+  <div class="row"><label for="bs">Brush ${S.brushFt} ft</label><button id="bsm" aria-label="Smaller brush" style="min-width:42px;padding:0">−</button><input id="bs" type="range" min="1" max="80" value="${S.brushFt}" style="flex:1.4"><button id="bsp" aria-label="Bigger brush" style="min-width:42px;padding:0">+</button></div>
+  ${S.meas.saved.length?`<h3>Measured lines</h3><table><tbody>${S.meas.saved.map((m,i)=>`<tr><td>#${i+1} ${m.closed?'shape':'line'}</td><td class="n">${fmt(m.len)} ft${m.closed?` · ${fmt(m.area)} sq ft`:''}</td><td style="width:44px"><button data-mdel="${i}" aria-label="Delete line ${i+1}" style="min-height:32px;padding:2px 10px">×</button></td></tr>`).join('')}<tr><td><b>Total</b></td><td class="n"><b>${fmt(S.meas.saved.reduce((a,m)=>a+m.len,0))} ft</b></td><td></td></tr></tbody></table>`:''}
   <div class="row"><label for="op">Color strength</label><input id="op" type="range" min="0" max="100" value="${S.opacity*100}" style="flex:1.4"></div>
   <div class="row"><button id="un" ${S.undo.length?'':'disabled'}>Undo</button><button id="cp">Copy summary</button><button id="sv">Save image</button><button id="pr">Print</button></div>
   <h3>Learning</h3>
@@ -401,12 +435,14 @@ function renderSide(){const el=$('#side');
   <p class="mute">Re-running clears painted fixes on the map (what they taught is kept) and uses everything learned so far.</p></details>
   <p class="mute">Estimates from ${S.year} state aerial photos and county parcel lines. Check before bidding.</p></div>`;
   el.querySelectorAll('[data-vis]').forEach(b=>b.onchange=()=>{const id=+b.dataset.vis;b.checked?S.hidden.delete(id):S.hidden.add(id);paintRect(0,0,S.W,S.H);draw();renderSide()});
-  el.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{if(S.tool==='pan')S.tool='wand';S.brushCls=+b.dataset.b;cv.classList.add('paint');renderSide()});
-  el.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{S.tool=b.dataset.tool;cv.classList.toggle('paint',S.tool!=='pan');renderSide()});
+  el.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{if(S.tool==='pan'||S.tool==='ruler'){S.tool='wand';measHint()}S.brushCls=+b.dataset.b;cv.classList.add('paint');renderSide()});
+  el.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{S.tool=b.dataset.tool;S.hover=null;cv.classList.toggle('paint',S.tool!=='pan');renderSide();measHint();draw()});
+  el.querySelectorAll('[data-mdel]').forEach(b=>b.onclick=()=>{S.meas.saved.splice(+b.dataset.mdel,1);draw();renderSide()});
+  $('#bsm').onclick=()=>setBrush(S.brushFt-(S.brushFt>20?5:1));$('#bsp').onclick=()=>setBrush(S.brushFt+(S.brushFt>=20?5:1));
   $('#wt').oninput=e=>{S.wandTol=e.target.value/10};
   const rate=(id,k)=>$(id).onchange=e=>{const v=parseFloat(e.target.value);if(v>0){S.rates[k]=v;store.set('rates',S.rates);renderSide()}};
   rate('#rl','lot');rate('#rw','walk');rate('#rwd','width');
-  $('#bs').oninput=e=>{S.brushFt=+e.target.value;e.target.previousElementSibling.textContent=`Brush ${S.brushFt} ft`};
+  $('#bs').oninput=e=>setBrush(+e.target.value);
   $('#op').oninput=e=>{S.opacity=e.target.value/100;draw()};
   $('#teach').onclick=()=>{const{cls,keys,parcel}=S,n=cls.length;let k=0;for(let j=0;j<40000;j++){const i=(Math.random()*n)|0;if(parcel[i]&&LI[cls[i]]!==undefined){learnAdd(keys[i],cls[i],1);k++}}
     LM.sites.push(S.addr+'|'+S.selIds.join(','));S.taught=true;learnSave();status(`Learned from ${k.toLocaleString()} sample points`);setTimeout(()=>status(''),2000);renderSide()};
@@ -417,7 +453,7 @@ function renderSide(){const el=$('#side');
   $('#un').onclick=undo;$('#cp').onclick=copySummary;$('#sv').onclick=saveImage;$('#pr').onclick=()=>print();
   $('#rr').onclick=async()=>{S.params.veg=0.11-$('#pv').value/100*0.10;S.params.conc=+$('#pc').value;status('Detecting surfaces…');await tick();classify();status('');draw();renderSide()};
 }
-function summary(){const t=S.last;return[`${S.addr} (${S.year} aerial)`,...CL.filter(c=>c[0]!==0).map(([id,nm])=>`${nm}: ${fmt(t[id])} sq ft`),`Plowable pavement: ${fmt(t[1]+t[2])} sq ft`,`Entire property: ${fmt(S.propFt)} sq ft`].join('\n')}
+function summary(){const t=S.last;return[`${S.addr} (${S.year} aerial)`,...CL.filter(c=>c[0]!==0).map(([id,nm])=>`${nm}: ${fmt(t[id])} sq ft`),`Plowable pavement: ${fmt(t[1]+t[2])} sq ft`,`Entire property: ${fmt(S.propFt)} sq ft`,...S.meas.saved.map((m,i)=>`Measured ${m.closed?'shape':'line'} #${i+1}: ${fmt(m.len)} ft${m.closed?` (${fmt(m.area)} sq ft)`:''}`)].join('\n')}
 async function copySummary(){try{await navigator.clipboard.writeText(summary());status('Summary copied');setTimeout(()=>status(''),1500)}catch{status('Copy was blocked by the browser')}}
 function saveImage(){const{W,H}=S,lh=34,c=document.createElement('canvas');c.width=W;c.height=H+lh*(CL.length+2)+20;const k=c.getContext('2d');
   k.fillStyle='#fff';k.fillRect(0,0,c.width,c.height);k.drawImage(S.base,0,0,W,H);k.globalAlpha=S.opacity;k.drawImage(S.ovc,0,0);k.globalAlpha=1;
