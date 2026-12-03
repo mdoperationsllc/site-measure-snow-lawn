@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Measure</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#101418">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Site Measure">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field estimator's takeoff sheet: plain, exact, numbers first.
+   IDEA: a plotted site plan with a takeoff table beside it.
+   PICTURE: the aerial photo with surfaces painted in, filling the left side.
+   COLOUR and TYPE: white ground, ink #101418, yellow slab behind the plowable total; Manrope.
+   LAYOUT: top bar with the address, big map left, takeoff panel right; stacks under 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6670,#9aa6b2);--line:light-dark(#e3e7eb,#26303a);--panel:light-dark(#f6f8f9,#161d24);--slab:#ffd84a;--acc:#1f6feb}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:20px;margin:0 12px 0 0;white-space:nowrap}
+form{display:flex;gap:8px;flex:1;min-width:260px}
+input[type=text],input[type=number]{font:inherit;font-size:16px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input[type=text]{flex:1}
+input[type=number]{width:90px;text-align:right}
+button{font:inherit;font-weight:600;font-size:15px;padding:9px 14px;min-height:42px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}
+#mapwrap{position:relative;background:#0c0f12;min-height:420px;overflow:hidden}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#map.paint{cursor:crosshair}
+#status{position:absolute;left:12px;bottom:12px;background:rgba(16,20,24,.85);color:#fff;padding:6px 10px;border-radius:6px;font-size:14px;max-width:calc(100% - 24px)}
+#status:empty{display:none}
+#hint{position:absolute;top:12px;left:12px;right:12px;background:rgba(16,20,24,.85);color:#fff;padding:8px 12px;border-radius:8px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#hint:empty{display:none}
+#hint button{min-height:34px;padding:5px 12px}
+#empty{position:absolute;inset:0;display:grid;place-items:center;color:#cfd6dd;padding:24px;text-align:center}
+#empty h2{font-size:28px;margin:0 0 8px;color:#fff}
+#empty ul{list-style:none;padding:0;margin:16px 0 0}
+#empty li button{background:transparent;color:#cfd6dd;border-color:#38424c;margin:4px 0;width:100%;text-align:left}
+aside{border-left:1px solid var(--line);overflow:auto;padding:16px}
+.slab{background:var(--slab);color:#101418;border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.slab .k{font-size:14px;font-weight:600}
+.slab .v{font-size:40px;font-weight:700;line-height:1.05}
+.slab .s{font-size:14px}
+h3{font-size:15px;margin:18px 0 6px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:7px 4px;border-bottom:1px solid var(--line)}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:8px;border:1px solid rgba(0,0,0,.25)}
+tr.off td{opacity:.4}
+td input{width:18px;height:18px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.row label{font-size:14px;color:var(--mute);flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-size:14px;min-height:36px;padding:5px 10px}
+.chips button[aria-pressed=true]{outline:3px solid var(--acc)}
+.mute{color:var(--mute);font-size:14px}
+input[type=range]{width:100%}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600}
+@media(max-width:900px){body{height:auto}main{grid-template-columns:1fr}#mapwrap{height:62vh}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:600px){header{padding:10px 12px}header h1{font-size:17px}form{min-width:0;flex-basis:100%}#hint{font-size:13px;top:8px;left:8px;right:8px}#empty h2{font-size:22px}.slab .v{font-size:34px}}
+@media print{header,#hint,#status,.noprint{display:none!important}main{grid-template-columns:1fr 300px}#mapwrap{height:90vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Site Measure</h1>
+  <form id="f"><input id="addr" type="text" placeholder="Property address, e.g. 9004 W Broad St, Richmond, VA 23294" autocomplete="street-address" aria-label="Property address"><button class="pri" id="go">Find</button></form>
+</header>
+<main>
+  <div id="mapwrap">
+    <canvas id="map"></canvas>
+    <div id="empty"><div><h2>Enter a Virginia address</h2><div>The tool finds the parcel, pulls the latest state aerial photos, and measures lots, concrete, sidewalks and grass.</div><ul id="recent"></ul></div></div>
+    <div id="hint"></div>
+    <div id="status"></div>
+  </div>
+  <aside id="side">
+    <p class="mute">Results show here after you measure a property.</p>
+  </aside>
+</main>
+<script>
+{
+const VG='https://vginmaps.vdem.virginia.gov/arcgis/rest/services';
+const R=6378137, FT2=10.7639;
+const CL=[ // id, name, color
+ [1,'Parking lots & drives','#8b4fd6'],
+ [2,'Other concrete','#d39b5a'],
+ [3,'Sidewalks','#2fc6dc'],
+ [4,'Grass & landscape','#5fcf5f'],
+ [6,'Buildings','#ffffff'],
+ [0,'Not counted','#000000']];
+const COL={};CL.forEach(c=>COL[c[0]]=c[2]);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const tick=()=>new Promise(r=>setTimeout(r,0));
+// ---------- learning: a color book of what you've confirmed or fixed ----------
+const NB=16*16*8*8,LC=[1,2,4],LI={1:0,2:1,3:1,4:2};
+const LM={t:new Float32Array(NB*3),sites:[],fixes:0};
+function learnLoad(){try{const o=JSON.parse(localStorage.getItem('sm.learn')||'null');if(!o)return;const b=atob(o.t),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);LM.t=new Float32Array(u.buffer);LM.sites=o.sites||[];LM.fixes=o.fixes||0}catch{}}
+function learnJSON(){const u=new Uint8Array(LM.t.buffer);let b='';for(let i=0;i<u.length;i+=8192)b+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return JSON.stringify({v:1,t:btoa(b),sites:LM.sites,fixes:LM.fixes})}
+function learnSave(){try{localStorage.setItem('sm.learn',learnJSON())}catch{}}
+function learnAdd(key,c,w){const k=LI[c];if(k===undefined)return;LM.t[key*3+k]=Math.max(0,LM.t[key*3+k]+w)}
+// one fix teaches a capped amount (200 points total) so a single big correction can't overrule everything
+function learnFix(ch,sign){const cells=new Map();for(const[i]of ch){const c=S.cls[i];if(LI[c]===undefined)continue;const k=S.keys[i]*8+c;cells.set(k,(cells.get(k)||0)+1)}
+  let tot=0;for(const v of cells.values())tot+=v;const sc=Math.min(5,200/(tot||1));for(const[k,v]of cells)learnAdd((k/8)|0,k%8,sign*v*sc)}
+learnLoad();
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('sm.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('sm.'+k,JSON.stringify(v))}catch{}}};
+const toM=(lon,lat)=>[lon*Math.PI/180*R, Math.log(Math.tan((90+lat)*Math.PI/360))*R];
+const latOf=y=>(2*Math.atan(Math.exp(y/R))-Math.PI/2)*180/Math.PI;
+const status=t=>{$('#status').textContent=t||''};
+async function getJSON(u,ms){const ac=new AbortController(),to=ms?setTimeout(()=>ac.abort(),ms):0;let r;try{r=await fetch(u,{signal:ac.signal})}catch(e){throw new Error(e.name==='AbortError'?'The state parcel server is slow right now':'Network error')}finally{clearTimeout(to)}if(!r.ok)throw new Error('Server error '+r.status);const j=await r.json();if(j.error)throw new Error(j.error.message||'Query failed');return j}
+async function getImg(u){const r=await fetch(u);if(!r.ok)throw new Error('Imagery error '+r.status);return createImageBitmap(await r.blob())}
+
+// ---------- state ----------
+const S={mode:'empty',parcels:[],sel:new Set(),view:{s:1,tx:0,ty:0},tool:'pan',brushCls:3,wandTol:1.6,brushFt:6,opacity:.6,hidden:new Set(),undo:[],
+  rates:store.get('rates',{lot:12,walk:4,width:5}),params:{veg:.05,conc:165}};
+const cv=$('#map'),ctx=cv.getContext('2d');
+
+// ---------- geometry ----------
+function ringsArea(rings){let a=0;for(const r of rings){let s=0;for(let i=0,j=r.length-1;i<r.length;j=i++)s+=(r[j][0]-r[i][0])*(r[j][1]+r[i][1]);a+=s/2}return Math.abs(a)}
+function inRings(x,y,rings){let c=false;for(const r of rings)for(let i=0,j=r.length-1;i<r.length;j=i++){const[xi,yi]=r[i],[xj,yj]=r[j];if(((yi>y)!=(yj>y))&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
+function distRings(x,y,rings){let d=1e18;for(const r of rings)for(let i=0,j=r.length-1;i<r.length;j=i++){const[ax,ay]=r[j],[bx,by]=r[i];const dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1)));d=Math.min(d,Math.hypot(ax+t*dx-x,ay+t*dy-y))}return d}
+
+// ---------- step 1: address → parcels ----------
+async function find(addr){
+  try{
+    S.mode='busy';status('Finding address…');
+    const g=await getJSON(`${VG}/Geocoding/VGIN_Composite_Locator/GeocodeServer/findAddressCandidates?SingleLine=${encodeURIComponent(addr)}&outSR=4326&maxLocations=5&f=json`);
+    const c=(g.candidates||[]).sort((a,b)=>b.score-a.score)[0];
+    if(!c||c.score<80)throw new Error('Address not found in Virginia records. Check the spelling and ZIP.');
+    S.addr=c.address;const[x,y]=toM(c.location.x,c.location.y);S.pt=[x,y];
+    status('Loading aerial photo and parcel lines…');
+    const h=320,bb=[x-h,y-h,x+h,y+h];
+    const pc=store.get('pcache',{}),cached=pc[S.addr],token=S.findToken=Math.random();
+    const pq=cached?Promise.resolve(cached):getJSON(`${VG}/VA_Base_Layers/VA_Parcels/FeatureServer/0/query?geometry=${bb}&geometryType=esriGeometryEnvelope&inSR=3857&spatialRel=esriSpatialRelIntersects&outFields=PARCELID,LOCALITY&outSR=3857&maxAllowableOffset=0.3&geometryPrecision=2&f=json`)
+      .then(j=>{const list=(j.features||[]).map(f=>({id:f.attributes.PARCELID,loc:f.attributes.LOCALITY,rings:f.geometry.rings}));
+        const c=store.get('pcache',{});c[S.addr]=list;const ks=Object.keys(c);while(ks.length>12)delete c[ks.shift()];store.set('pcache',c);return list});
+    const late=new Promise(r=>setTimeout(()=>r('late'),8000));
+    const [pr,ir]=await Promise.allSettled([Promise.race([pq,late]),
+      getImg(`${VG}/VBMP_Imagery/MostRecentImagery_WGS/MapServer/export?bbox=${bb}&bboxSR=3857&imageSR=3857&size=1000,1000&format=jpg&f=image`)]);
+    if(ir.status!=='fulfilled')throw new Error('Could not load the aerial photo. Try again in a minute.');
+    S.base=ir.value;S.ovBB=bb;S.ovRes=640/1000;S.draft=null;
+    const useParcels=list=>{S.parcels=list;let best=null,bd=40;
+      for(const q of S.parcels){const d=inRings(x,y,q.rings)?0:distRings(x,y,q.rings);if(d<bd){bd=d;best=q}}
+      S.sel=new Set(best?[best.id]:[])};
+    const got=pr.status==='fulfilled'&&Array.isArray(pr.value)&&pr.value.length;
+    useParcels(got?pr.value:[]);
+    S.overlay=null;S.mode='select';$('#empty').style.display='none';fit();status('');
+    if(got)showSelectHint();
+    else{startDraw('Parcel lines are slow right now. Tap the corners of the area to measure, or wait for them.');
+      pq.then(list=>{if(S.findToken!==token||S.mode!=='select'||!S.draft||!list.length)return;const keep=S.draft;useParcels(list);S.draft=keep;draw();
+        const h=$('#hint');if(h&&!$('#dLate')){h.insertAdjacentHTML('beforeend','<button id="dLate" class="pri">Parcel lines loaded, use them</button>');$('#dLate').onclick=showSelectHint}}).catch(()=>{})}
+    renderSide();
+  }catch(e){status('');S.mode=S.base?'select':'empty';hint(esc(e.message))}
+}
+function showSelectHint(){S.draft=null;draw();hint(`<span>Found <b>${esc(S.addr)}</b>. Tap parcels to add or remove them (orange = included).</span><button class="pri" id="measure">Measure selected</button><button id="drawb">Draw my own boundary</button>`);$('#measure').onclick=measure;$('#drawb').onclick=()=>startDraw()}
+function startDraw(msg){S.draft=[];S.sel=new Set();draw();renderSide();
+  hint(`<span>${esc(msg||'Tap each corner of the area you service.')} </span><button class="pri" id="dDone">Done</button><button id="dUndo">Undo point</button>${S.parcels.length?'<button id="dCancel">Use parcels</button>':''}`);
+  $('#dDone').onclick=()=>{if(S.draft.length<3){status('Tap at least 3 corners');setTimeout(()=>status(''),1500);return}
+    const ring=S.draft.map(([ix,iy])=>[S.ovBB[0]+ix*S.ovRes,S.ovBB[3]-iy*S.ovRes]);ring.push(ring[0]);
+    S.parcels=S.parcels.filter(p=>p.id!=='Custom boundary');S.parcels.push({id:'Custom boundary',rings:[ring]});S.sel=new Set(['Custom boundary']);S.draft=null;measure()};
+  $('#dUndo').onclick=()=>{S.draft.pop();draw()};
+  if($('#dCancel'))$('#dCancel').onclick=showSelectHint}
+function hint(h){$('#hint').innerHTML=h||''}
+
+// ---------- step 2: measure ----------
+async function measure(){
+  const sel=S.parcels.filter(p=>S.sel.has(p.id));if(!sel.length){hint('Select at least one parcel first.');return}
+  try{
+    hint('');S.mode='busy';
+    let xs=[],ys=[];sel.forEach(p=>p.rings.forEach(r=>r.forEach(([x,y])=>{xs.push(x);ys.push(y)})));
+    const pad=12,bb=[Math.min(...xs)-pad,Math.min(...ys)-pad,Math.max(...xs)+pad,Math.max(...ys)+pad];
+    const maxPx=matchMedia('(pointer:coarse)').matches?2600:4000;let res=.25;const ext=Math.max(bb[2]-bb[0],bb[3]-bb[1]);if(ext/res>maxPx)res=ext/maxPx;
+    const W=Math.round((bb[2]-bb[0])/res),H=Math.round((bb[3]-bb[1])/res);
+    const cx=(bb[0]+bb[2])/2,cy=(bb[1]+bb[3])/2,lat=latOf(cy),cos=Math.cos(lat*Math.PI/180);
+    status('Checking which flight year covers this site…');
+    let year=null;
+    try{const t=await getJSON(`${VG}/VBMP_Imagery/MostRecentImagery_WGS_Tile_Index/MapServer/identify?geometry=${cx},${cy}&geometryType=esriGeometryPoint&sr=3857&tolerance=0&mapExtent=${cx-200},${cy-200},${cx+200},${cy+200}&imageDisplay=400,400,96&layers=all&returnGeometry=false&f=json`);
+      const yrs=(t.results||[]).map(r=>+r.attributes.Year).filter(Boolean);if(yrs.length)year=Math.max(...yrs)}catch{}
+    if(!year)year=new Date().getFullYear()-1;
+    const ex=svc=>`${VG}/VBMP_Imagery/${svc}/MapServer/export?bbox=${bb}&bboxSR=3857&imageSR=3857&size=${W},${H}&format=png24&f=image`;
+    status(`Downloading ${year} color + infrared photos (${W}×${H})…`);
+    const [rgbB,irB,bl]=await Promise.all([getImg(ex(`VBMP${year}_WGS`)),getImg(ex(`VBMP${year}_Infrared_WGS`)),
+      getJSON(`${VG}/VA_Base_Layers/VA_Building_Footprints/FeatureServer/0/query?geometry=${bb}&geometryType=esriGeometryEnvelope&inSR=3857&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID&outSR=3857&f=json`).catch(()=>({features:[]}))]);
+    const px=c=>{const k=new OffscreenCanvas(W,H).getContext('2d');k.drawImage(c,0,0,W,H);return k.getImageData(0,0,W,H).data};
+    const toPx=([x,y])=>[(x-bb[0])/res,(bb[3]-y)/res];
+    const mask=rings=>{const k=new OffscreenCanvas(W,H).getContext('2d');k.beginPath();rings.forEach(r=>{r.forEach((p,i)=>{const[a,b]=toPx(p);i?k.lineTo(a,b):k.moveTo(a,b)});k.closePath()});k.fill('evenodd');const d=k.getImageData(0,0,W,H).data,m=new Uint8Array(W*H);for(let i=0;i<m.length;i++)m[i]=d[i*4+3]>127;return m};
+    const parcel=new Uint8Array(W*H);sel.forEach(p=>{const m=mask(p.rings);for(let i=0;i<m.length;i++)if(m[i])parcel[i]=1});
+    const bldg=new Uint8Array(W*H);(bl.features||[]).forEach(f=>{const m=mask(f.geometry.rings);for(let i=0;i<m.length;i++)if(m[i]&&parcel[i])bldg[i]=1});
+    const pa=sel.reduce((a,p)=>a+ringsArea(p.rings),0)*cos*cos*FT2;
+    Object.assign(S,{W,H,bb,res,year,lat,px2:(res*cos)**2*FT2,gres:res*cos,parcel,bldg,rgb:px(rgbB),ir:px(irB),propFt:pa,selIds:sel.map(p=>p.id)});
+    S.base=rgbB;
+    status('Detecting surfaces…');await tick();
+    classify();
+    S.mode='result';S.tool='pan';fit();status('');renderSide();saveRecent();
+  }catch(e){status('');S.mode='select';hint(esc(e.message)+' <button id="back">Back</button>');$('#back').onclick=showSelectHint}
+}
+
+// ---------- image ops ----------
+function integral(src,W,H){const I=new Int32Array((W+1)*(H+1));for(let y=0;y<H;y++){let s=0;for(let x=0;x<W;x++){s+=src[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+s}}return I}
+function boxSum(I,W,H,r,out){for(let y=0;y<H;y++){const y0=Math.max(0,y-r),y1=Math.min(H,y+r+1);for(let x=0;x<W;x++){const x0=Math.max(0,x-r),x1=Math.min(W,x+r+1);out[y*W+x]=I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0]}}return out}
+function majority(c,W,H,r,labels){const n=W*H,best=new Int32Array(n).fill(-1),out=new Uint8Array(c),tmp=new Int32Array(n),b=new Uint8Array(n);
+  for(const l of labels){for(let i=0;i<n;i++)b[i]=c[i]===l;boxSum(integral(b,W,H),W,H,r,tmp);for(let i=0;i<n;i++)if(tmp[i]>best[i]){best[i]=tmp[i];out[i]=l}}return out}
+function edt1(f,n,d,v,z){let k=0;v[0]=0;z[0]=-1e20;z[1]=1e20;for(let q=1;q<n;q++){let s;while(true){const p=v[k];s=((f[q]+q*q)-(f[p]+p*p))/(2*q-2*p);if(s<=z[k]){k--;if(k<0){k=0;break}}else break}k++;v[k]=q;z[k]=s;z[k+1]=1e20}
+  k=0;for(let q=0;q<n;q++){while(z[k+1]<q)k++;const p=v[k];d[q]=(q-p)*(q-p)+f[p]}}
+function dist2To(set,W,H){ // squared px distance to nearest pixel where set=1
+  const INF=1e20,g=new Float64Array(W*H),m=Math.max(W,H),f=new Float64Array(m),d=new Float64Array(m),v=new Int32Array(m),z=new Float64Array(m+1);
+  for(let x=0;x<W;x++){for(let y=0;y<H;y++)f[y]=set[y*W+x]?0:INF;edt1(f,H,d,v,z);for(let y=0;y<H;y++)g[y*W+x]=d[y]}
+  for(let y=0;y<H;y++){for(let x=0;x<W;x++)f[x]=g[y*W+x];edt1(f,W,d,v,z);for(let x=0;x<W;x++)g[y*W+x]=d[x]}return g}
+function components(m,W,H){const lab=new Int32Array(W*H),st=new Int32Array(W*H),comps=[];let n=0;
+  for(let i=0;i<m.length;i++){if(!m[i]||lab[i])continue;n++;let sp=0,a=0,sx=0,sy=0,sxx=0,syy=0,sxy=0;st[sp++]=i;lab[i]=n;
+    while(sp){const j=st[--sp],x=j%W,y=(j-x)/W;a++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=W||Y>=H)continue;const k=Y*W+X;if(m[k]&&!lab[k]){lab[k]=n;st[sp++]=k}}}
+    const mx=sx/a,my=sy/a,cxx=sxx/a-mx*mx,cyy=syy/a-my*my,cxy=sxy/a-mx*my,tr=(cxx+cyy)/2,l1=tr+Math.sqrt(Math.max(0,(cxx-cyy)**2/4+cxy*cxy));
+    comps[n]={a,L:Math.sqrt(12*Math.max(l1,0))}}
+  return{lab,comps}}
+
+// ---------- classifier ----------
+function classify(){
+  const{W,H,rgb,ir,parcel,bldg,gres}=S,n=W*H,P=S.params;
+  const lum=new Float32Array(n),cls=new Uint8Array(n);
+  for(let i=0;i<n;i++)lum[i]=(rgb[i*4]+rgb[i*4+1]+rgb[i*4+2])/3;
+  const lumS=new Int32Array(n);boxSum(integral(lum.map(Math.round),W,H),W,H,2,lumS);
+  // calibrate: infrared reading of neutral-gray pavement on this flight
+  const nd=new Float32Array(n),hist=new Uint32Array(400);let hn=0;
+  for(let i=0;i<n;i++){const nir=ir[i*4],red=ir[i*4+1];nd[i]=(nir-red)/(nir+red+1);
+    if(!parcel[i]||bldg[i])continue;const r=rgb[i*4],g=rgb[i*4+1],b=rgb[i*4+2];
+    if(Math.max(r,g,b)-Math.min(r,g,b)<14&&lum[i]>70&&lum[i]<200){hist[Math.max(0,Math.min(399,Math.round((nd[i]+1)*200)))]++;hn++}}
+  let base=0.01;if(hn>500){let c=0;for(let k=0;k<400;k++){c+=hist[k];if(c>=hn/2){base=k/200-1;break}}}
+  S.base0=base;const vT=base+P.veg;
+  // typical pavement brightness on this site, so learning carries across lighter/darker photos
+  const lh=new Uint32Array(256);let ln=0;for(let i=0;i<n;i++){if(!parcel[i]||bldg[i])continue;const r=rgb[i*4],g=rgb[i*4+1],b=rgb[i*4+2];if(Math.max(r,g,b)-Math.min(r,g,b)<14&&lum[i]>70&&lum[i]<200){lh[Math.round(lum[i])]++;ln++}}
+  let pl=130;if(ln>500){let c=0;for(let k=0;k<256;k++){c+=lh[k];if(c>=ln/2){pl=k;break}}}
+  const keys=new Uint16Array(n);let learned=0;
+  for(let i=0;i<n;i++){
+    if(!parcel[i]||bldg[i])continue;
+    const r=rgb[i*4],g=rgb[i*4+1],b=rgb[i*4+2],sat=Math.max(r,g,b)-Math.min(r,g,b),nir=ir[i*4],red=ir[i*4+1];
+    const ndvi=nd[i],warm=r-b,L=lum[i];
+    const fa=Math.max(0,Math.min(15,Math.floor((ndvi-base+0.15)/0.6*16))),fb=Math.max(0,Math.min(15,Math.floor((lumS[i]/25/pl-0.3)/1.6*16))),fc=Math.max(0,Math.min(7,Math.floor(sat/10))),fd=Math.max(0,Math.min(7,Math.floor((warm+40)/10)));
+    const key=((fa*16+fb)*8+fc)*8+fd;keys[i]=key;
+    const t0=LM.t[key*3],t1=LM.t[key*3+1],t2=LM.t[key*3+2],T=t0+t1+t2;
+    if(T>=20){const m=Math.max(t0,t1,t2);if(m/(T+40)>=.85){cls[i]=LC[m===t0?0:m===t1?1:2];learned++;continue}}
+    if(ndvi>vT||(ndvi>base+0.01&&warm>18&&L>60))cls[i]=4;
+    else if(lumS[i]/25>P.conc&&sat<40)cls[i]=2;
+    else if(sat>60||L<35)cls[i]=7;
+    else cls[i]=1}
+  let sm=majority(cls,W,H,4,[1,2,4,7]);
+  for(let it=0;it<3;it++){const z=sm.map(v=>v===7?0:v),fill=majority(z,W,H,7,[1,2,4]);for(let i=0;i<n;i++)if(sm[i]===7)sm[i]=fill[i]}
+  for(let i=0;i<n;i++)if(!parcel[i]||bldg[i])sm[i]=0;
+  // drop paint lines: open concrete with 5x5
+  let cm=sm.map(v=>v===2?1:0),t=new Int32Array(n);boxSum(integral(cm,W,H),W,H,2,t);
+  const er=new Uint8Array(n);for(let i=0;i<n;i++)er[i]=t[i]===25;boxSum(integral(er,W,H),W,H,2,t);
+  for(let i=0;i<n;i++)if(cm[i]&&!t[i]){sm[i]=1;cm[i]=0}
+  // width test: narrow concrete = sidewalk candidate. Storefront walks (touching a building) may be wider.
+  const inv=cm.map(v=>1-v),dt=dist2To(inv,W,H);
+  const wideOf=rm=>{const r=rm/gres,core=new Uint8Array(n);for(let i=0;i<n;i++)core[i]=dt[i]>r*r;const d=dist2To(core,W,H);return i=>d[i]<=r*r};
+  const wide6=wideOf(1.8),wide10=wideOf(3.0);
+  const nearB=dist2To(bldg,W,H),bR=(2.5/gres)**2;
+  const narrow=new Uint8Array(n);for(let i=0;i<n;i++)if(cm[i])narrow[i]=!wide6(i);
+  // concrete strip along a building up to ~20 ft wide counts as sidewalk
+  for(let i=0;i<n;i++)if(cm[i]&&!narrow[i]&&!wide10(i)&&nearB[i]<=bR)narrow[i]=1;
+  const{lab,comps}=components(narrow,W,H),g2=gres*gres;
+  for(let i=0;i<n;i++){if(!narrow[i])continue;const c=comps[lab[i]],area=c.a*g2,L=c.L*gres;
+    if(area>=6&&L>=6&&area/L<=5.8)sm[i]=3;else if(area<25)sm[i]=1}
+  for(let i=0;i<n;i++){if(bldg[i])sm[i]=6;if(!parcel[i])sm[i]=255}
+  S.cls=sm;S.keys=keys;S.nd=nd;S.lumS=lumS;S.learnedPx=learned;S.undo=[];S.taught=LM.sites.includes(S.addr+'|'+S.selIds.join(','));buildOverlay();
+}
+
+// ---------- overlay & drawing ----------
+const rgbOf=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+function buildOverlay(){const{W,H}=S;S.ovc=new OffscreenCanvas(W,H);S.ovx=S.ovc.getContext('2d');S.ovd=S.ovx.createImageData(W,H);paintRect(0,0,W,H)}
+function paintRect(x0,y0,x1,y1){const{W,cls,ovd,hidden}=S,d=ovd.data;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*W+x,c=cls[i],o=i*4;
+    if(c===255||c===0||hidden.has(c)){d[o+3]=c===0?90:0;d[o]=d[o+1]=d[o+2]=0;continue}
+    const[r,g,b]=rgbOf(COL[c]);d[o]=r;d[o+1]=g;d[o+2]=b;d[o+3]=c===6?140:255}
+  S.ovx.putImageData(ovd,0,0,x0,y0,x1-x0,y1-y0)}
+function fit(){const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;
+  const iw=S.mode==='result'?S.W:1000,ih=S.mode==='result'?S.H:1000,s=Math.min(r.width/iw,r.height/ih)*.94;S.view={s,tx:(r.width-iw*s)/2,ty:(r.height-ih*s)/2};draw()}
+function draw(){const dpr=devicePixelRatio||1,{s,tx,ty}=S.view;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);if(!S.base)return;
+  ctx.setTransform(dpr*s,0,0,dpr*s,dpr*tx,dpr*ty);ctx.imageSmoothingQuality='high';
+  if(S.mode==='result'){ctx.drawImage(S.base,0,0,S.W,S.H);if(S.ovc){ctx.globalAlpha=S.opacity;ctx.drawImage(S.ovc,0,0);ctx.globalAlpha=1}
+    outline(S.parcels.filter(p=>S.selIds.includes(p.id)),S.bb,S.res,'#ff8a00',null)}
+  else{ctx.drawImage(S.base,0,0,1000,1000);outline(S.parcels.filter(p=>p.id!=='Custom boundary'),S.ovBB,S.ovRes,'#ffffff',S.draft?new Set():S.sel);
+    if(S.draft&&S.draft.length){const s=S.view.s;ctx.beginPath();S.draft.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));if(S.draft.length>2)ctx.closePath();
+      ctx.fillStyle='rgba(255,138,0,.25)';if(S.draft.length>2)ctx.fill();ctx.lineWidth=3/s;ctx.strokeStyle='#ff8a00';ctx.stroke();
+      ctx.fillStyle='#fff';S.draft.forEach(([a,b])=>{ctx.beginPath();ctx.arc(a,b,5/s,0,7);ctx.fill();ctx.stroke()})}}}
+function outline(list,bb,res,col,sel){const s=S.view.s;
+  for(const p of list){ctx.beginPath();p.rings.forEach(r=>{r.forEach(([x,y],i)=>{const a=(x-bb[0])/res,b=(bb[3]-y)/res;i?ctx.lineTo(a,b):ctx.moveTo(a,b)});ctx.closePath()});
+    const on=sel?sel.has(p.id):true;if(sel&&on){ctx.fillStyle='rgba(255,138,0,.28)';ctx.fill('evenodd')}
+    ctx.lineWidth=(on?3:1.5)/s;ctx.strokeStyle=sel?(on?'#ff8a00':'rgba(255,255,255,.75)'):col;ctx.stroke()}}
+
+// ---------- interaction ----------
+let drag=null;const ptrs=new Map();let pinch=null;
+const toImg=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left-S.view.tx)/S.view.s,(e.clientY-r.top-S.view.ty)/S.view.s]};
+cv.addEventListener('wheel',e=>{if(!S.base)return;e.preventDefault();const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,k=Math.exp(-e.deltaY*.0015),v=S.view;
+  v.tx=mx-(mx-v.tx)*k;v.ty=my-(my-v.ty)*k;v.s*=k;draw()},{passive:false});
+function endPaint(d){if(d&&d.paint&&d.changes.size){learnFix(d.changes,1);S.undo.push(d.changes);LM.fixes++;learnSave();renderSide()}}
+cv.addEventListener('pointerdown',e=>{if(!S.base)return;try{cv.setPointerCapture(e.pointerId)}catch{}ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptrs.size===2){endPaint(drag);drag=null;const[[ax,ay],[bx,by]]=[...ptrs.values()];pinch={d:Math.hypot(bx-ax,by-ay),mx:(ax+bx)/2,my:(ay+by)/2,v:{...S.view}};return}
+  drag={x:e.clientX,y:e.clientY,tx:S.view.tx,ty:S.view.ty,moved:false,paint:S.mode==='result'&&S.tool==='paint'};
+  if(drag.paint){drag.changes=new Map();brush(e)}});
+cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pinch&&ptrs.size===2){const r=cv.getBoundingClientRect(),[[ax,ay],[bx,by]]=[...ptrs.values()],k=Math.hypot(bx-ax,by-ay)/pinch.d,mx=(ax+bx)/2,my=(ay+by)/2,v0=pinch.v;
+    const s=v0.s*k,ix=(pinch.mx-r.left-v0.tx)/v0.s,iy=(pinch.my-r.top-v0.ty)/v0.s;S.view={s,tx:mx-r.left-ix*s,ty:my-r.top-iy*s};draw();return}
+  if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6)drag.moved=true;
+  if(drag.paint)brush(e);else{S.view.tx=drag.tx+e.clientX-drag.x;S.view.ty=drag.ty+e.clientY-drag.y;draw()}});
+const ptrEnd=e=>{ptrs.delete(e.pointerId);if(pinch){if(ptrs.size<2)pinch=null;drag=null;return}if(!drag)return;const d=drag;drag=null;
+  if(d.paint){endPaint(d);return}
+  if(d.moved||e.type==='pointercancel')return;
+  if(S.mode==='select'){const[ix,iy]=toImg(e);
+    if(S.draft){S.draft.push([ix,iy]);draw();return}
+    const x=S.ovBB[0]+ix*S.ovRes,y=S.ovBB[3]-iy*S.ovRes;
+    const p=S.parcels.find(q=>inRings(x,y,q.rings));if(p){S.sel.has(p.id)?S.sel.delete(p.id):S.sel.add(p.id);draw();renderSide()}}
+  else if(S.mode==='result'&&S.tool==='wand')wand(e)};
+cv.addEventListener('pointerup',ptrEnd);cv.addEventListener('pointercancel',ptrEnd);
+function brush(e){const[ix,iy]=toImg(e),{W,H,cls,parcel}=S,r=S.brushFt/3.2808/S.gres/2,c=S.brushCls;
+  const x0=Math.max(0,Math.floor(ix-r)),x1=Math.min(W,Math.ceil(ix+r)),y0=Math.max(0,Math.floor(iy-r)),y1=Math.min(H,Math.ceil(iy+r));if(x1<=x0||y1<=y0)return;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){if((x-ix)**2+(y-iy)**2>r*r)continue;const i=y*W+x;if(!parcel[i]||cls[i]===c||cls[i]===6)continue;if(!drag.changes.has(i))drag.changes.set(i,cls[i]);cls[i]=c}
+  paintRect(x0,y0,x1,y1);draw()}
+function wand(e){const[fx,fy]=toImg(e),{W,H,cls,parcel,bldg,rgb,nd,lumS}=S,sx=Math.round(fx),sy=Math.round(fy),c=S.brushCls;
+  if(sx<0||sy<0||sx>=W||sy>=H||!parcel[sx+sy*W]||bldg[sx+sy*W]){status('Tap inside the property');setTimeout(()=>status(''),1500);return}
+  const F=i=>{const r=rgb[i*4],g=rgb[i*4+1],b=rgb[i*4+2];return[lumS[i]/25,nd[i],Math.max(r,g,b)-Math.min(r,g,b),r-b]};
+  // seed = average of a small patch around the tap
+  const m=[0,0,0,0];let k=0;for(let y=sy-3;y<=sy+3;y++)for(let x=sx-3;x<=sx+3;x++){if(x<0||y<0||x>=W||y>=H)continue;const f=F(y*W+x);for(let j=0;j<4;j++)m[j]+=f[j];k++}for(let j=0;j<4;j++)m[j]/=k;
+  const tol=S.wandTol*S.wandTol,sc=[22,0.045,14,14];
+  const near=i=>{const f=F(i);let d=0;for(let j=0;j<4;j++)d+=((f[j]-m[j])/sc[j])**2;return d<=tol};
+  const inR=new Uint8Array(W*H),st=new Int32Array(W*H);let sp=0,x0=sx,x1=sx,y0=sy,y1=sy,n=0;const s0=sy*W+sx;inR[s0]=1;st[sp++]=s0;
+  while(sp){const i=st[--sp],x=i%W,y=(i-x)/W;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+    for(const j of[i-1,i+1,i-W,i+W]){if(j<0||j>=W*H||inR[j])continue;const jx=j%W;if(Math.abs(jx-x)>1)continue;if(!parcel[j]||bldg[j])continue;if(near(j)){inR[j]=1;st[sp++]=j}}}
+  // fill small holes (cars, paint, shadows) that are fully surrounded
+  const bw=x1-x0+1,bh=y1-y0+1,seen=new Uint8Array(bw*bh),maxHole=30/(S.gres*S.gres);
+  for(let yy=0;yy<bh;yy++)for(let xx=0;xx<bw;xx++){const li=yy*bw+xx,gi=(y0+yy)*W+x0+xx;if(seen[li]||inR[gi])continue;
+    const comp=[];let edge=false;const q=[li];seen[li]=1;
+    while(q.length){const a=q.pop(),ax=a%bw,ay=(a-ax)/bw;comp.push(a);if(ax===0||ay===0||ax===bw-1||ay===bh-1)edge=true;
+      for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const bx=ax+dx,by=ay+dy;if(bx<0||by<0||bx>=bw||by>=bh)continue;const b=by*bw+bx;if(seen[b]||inR[(y0+by)*W+x0+bx])continue;seen[b]=1;q.push(b)}}
+    if(!edge&&comp.length<=maxHole)for(const a of comp){const ax=a%bw,ay=(a-ax)/bw,gi2=(y0+ay)*W+x0+ax;if(parcel[gi2]&&!bldg[gi2])inR[gi2]=1}}
+  const ch=new Map();for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){const i=yy*W+xx;if(!inR[i]||cls[i]===c)continue;ch.set(i,cls[i]);cls[i]=c}
+  if(!ch.size){status('Already marked that way');setTimeout(()=>status(''),1500);return}
+  learnFix(ch,1);S.undo.push(ch);LM.fixes++;learnSave();paintRect(x0,y0,x1+1,y1+1);draw();renderSide();
+  status(`Marked ${fmt(ch.size*S.px2)} sq ft as ${CL.find(z=>z[0]===c)[1]}. Too much or too little? Undo and change Detect range.`);setTimeout(()=>status(''),4000)}
+function undo(){const ch=S.undo.pop();if(!ch)return;learnFix(ch,-1);for(const[i,v]of ch)S.cls[i]=v;LM.fixes=Math.max(0,LM.fixes-1);learnSave();paintRect(0,0,S.W,S.H);draw();renderSide()}
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z'&&S.mode==='result'){e.preventDefault();undo()}});
+new ResizeObserver(()=>{if(S.base)fit()}).observe($('#mapwrap'));
+
+// ---------- side panel ----------
+function totals(){const t={};for(const c of CL)t[c[0]]=0;const{cls,px2}=S;for(let i=0;i<cls.length;i++){const c=cls[i];if(c!==255)t[c]+=px2}return t}
+function renderSide(){const el=$('#side');
+  if(S.mode!=='result'){el.innerHTML=S.mode==='select'?`<h3>Pick the property</h3><p class="mute">Shopping centers and outparcels are often split into several parcels. Click each piece you service, then press <b>Measure selected</b>.</p><p class="mute">Selected: ${S.sel.size} parcel${S.sel.size===1?'':'s'}</p>`:'<p class="mute">Results show here after you measure a property.</p>';return}
+  const t=totals(),R=S.rates,plow=t[1]+t[2],walkLf=t[3]/R.width;S.last=t;
+  el.innerHTML=`
+  <div class="slab"><div class="k">Plowable pavement</div><div class="v">${fmt(plow)} sq ft</div><div class="s">${(plow/43560).toFixed(2)} acres · lots, drives &amp; concrete</div></div>
+  <div class="mute">${esc(S.addr)} · ${S.year} aerial · parcel ${esc(S.selIds.join(', '))}</div>
+  <h3>Surfaces</h3>
+  <table><tbody>${CL.filter(c=>c[0]!==0).map(([id,nm,co])=>`<tr class="${S.hidden.has(id)?'off':''}"><td><input type="checkbox" data-vis="${id}" ${S.hidden.has(id)?'':'checked'} aria-label="Show ${nm}"></td><td><span class="sw" style="background:${co}"></span>${nm}</td><td class="n">${fmt(t[id])} sq ft</td></tr>`).join('')}
+  <tr><td></td><td>Not counted</td><td class="n">${fmt(t[0])} sq ft</td></tr>
+  <tr><td></td><td><b>Entire property</b></td><td class="n"><b>${fmt(S.propFt)} sq ft</b></td></tr></tbody></table>
+  <h3>Snow estimate</h3>
+  <table><tbody>
+  <tr><td>Sidewalks, approx. length</td><td class="n">${fmt(walkLf)} ft</td></tr>
+  <tr><td>Lot salt per application</td><td class="n">${fmt(plow/1000*R.lot)} lbs</td></tr>
+  <tr><td>Walk ice melt per application</td><td class="n">${fmt(t[3]/1000*R.walk)} lbs</td></tr></tbody></table>
+  <div class="row"><label for="rl">Lot salt, lbs / 1,000 sq ft</label><input id="rl" type="number" step="0.5" value="${R.lot}"></div>
+  <div class="row"><label for="rw">Walk melt, lbs / 1,000 sq ft</label><input id="rw" type="number" step="0.5" value="${R.walk}"></div>
+  <div class="row"><label for="rwd">Typical sidewalk width, ft</label><input id="rwd" type="number" step="0.5" value="${R.width}"></div>
+  <div class="noprint">
+  <h3>Fix areas</h3>
+  <p class="mute"><b>Tap to detect:</b> pick a surface, then tap the map. It spreads over everything that looks like the spot you tapped. <b>Paint:</b> drag to mark by hand. Use "Not counted" for areas you don't service.</p>
+  <div class="chips"><button data-tool="pan" aria-pressed="${S.tool==='pan'}">Move map</button><button data-tool="wand" aria-pressed="${S.tool==='wand'}">Tap to detect</button><button data-tool="paint" aria-pressed="${S.tool==='paint'}">Paint</button></div>
+  <div class="chips" style="margin-top:8px">${CL.filter(c=>c[0]!==6).map(([id,nm,co])=>`<button data-b="${id}" aria-pressed="${S.tool!=='pan'&&S.brushCls===id}"><span class="sw" style="background:${co}"></span>${nm}</button>`).join('')}</div>
+  <div class="row"><label for="wt">Detect range</label><input id="wt" type="range" min="6" max="40" value="${Math.round(S.wandTol*10)}" style="flex:1.4"></div>
+  <div class="row"><label for="bs">Brush ${S.brushFt} ft</label><input id="bs" type="range" min="2" max="40" value="${S.brushFt}" style="flex:1.4"></div>
+  <div class="row"><label for="op">Color strength</label><input id="op" type="range" min="0" max="100" value="${S.opacity*100}" style="flex:1.4"></div>
+  <div class="row"><button id="un" ${S.undo.length?'':'disabled'}>Undo</button><button id="cp">Copy summary</button><button id="sv">Save image</button><button id="pr">Print</button></div>
+  <h3>Learning</h3>
+  <p class="mute">Your painted fixes teach the tool as you go. When the map looks right, save the whole site so it learns what correct looks like too.</p>
+  <div class="row"><button id="teach" class="pri" ${S.taught?'disabled':''}>${S.taught?'Learned from this site':'Looks right, learn from this site'}</button></div>
+  <p class="mute">Memory: ${LM.sites.length} site${LM.sites.length===1?'':'s'} approved · ${LM.fixes} fix${LM.fixes===1?'':'es'} · ${S.learnedPx?Math.round(S.learnedPx*S.px2).toLocaleString('en-US')+' sq ft here decided by learning':'not used on this site yet'}</p>
+  <div class="row"><button id="lx">Export memory</button><label class="mute" style="flex:none"><input id="li" type="file" accept=".json" hidden><span role="button" tabindex="0" id="lib" style="display:inline-block;padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font-weight:600;cursor:pointer">Import memory</span></label><button id="lr">Reset</button></div>
+  <details><summary>Detection settings</summary>
+  <div class="row"><label for="pv">Grass sensitivity</label><input id="pv" type="range" min="0" max="100" value="${Math.round((0.11-S.params.veg)/0.10*100)}" style="flex:1.4"></div>
+  <div class="row"><label for="pc">Concrete brightness cutoff</label><input id="pc" type="range" min="140" max="200" value="${S.params.conc}" style="flex:1.4"></div>
+  <div class="row"><button id="rr">Re-run detection</button></div>
+  <p class="mute">Re-running clears painted fixes on the map (what they taught is kept) and uses everything learned so far.</p></details>
+  <p class="mute">Estimates from ${S.year} state aerial photos and county parcel lines. Check before bidding.</p></div>`;
+  el.querySelectorAll('[data-vis]').forEach(b=>b.onchange=()=>{const id=+b.dataset.vis;b.checked?S.hidden.delete(id):S.hidden.add(id);paintRect(0,0,S.W,S.H);draw();renderSide()});
+  el.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{if(S.tool==='pan')S.tool='wand';S.brushCls=+b.dataset.b;cv.classList.add('paint');renderSide()});
+  el.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{S.tool=b.dataset.tool;cv.classList.toggle('paint',S.tool!=='pan');renderSide()});
+  $('#wt').oninput=e=>{S.wandTol=e.target.value/10};
+  const rate=(id,k)=>$(id).onchange=e=>{const v=parseFloat(e.target.value);if(v>0){S.rates[k]=v;store.set('rates',S.rates);renderSide()}};
+  rate('#rl','lot');rate('#rw','walk');rate('#rwd','width');
+  $('#bs').oninput=e=>{S.brushFt=+e.target.value;e.target.previousElementSibling.textContent=`Brush ${S.brushFt} ft`};
+  $('#op').oninput=e=>{S.opacity=e.target.value/100;draw()};
+  $('#teach').onclick=()=>{const{cls,keys,parcel}=S,n=cls.length;let k=0;for(let j=0;j<40000;j++){const i=(Math.random()*n)|0;if(parcel[i]&&LI[cls[i]]!==undefined){learnAdd(keys[i],cls[i],1);k++}}
+    LM.sites.push(S.addr+'|'+S.selIds.join(','));S.taught=true;learnSave();status(`Learned from ${k.toLocaleString()} sample points`);setTimeout(()=>status(''),2000);renderSide()};
+  $('#lx').onclick=()=>{const a=document.createElement('a');a.download='site-measure-memory.json';a.href=URL.createObjectURL(new Blob([learnJSON()],{type:'application/json'}));a.click()};
+  $('#lib').onclick=()=>$('#li').click();$('#lib').onkeydown=e=>{if(e.key==='Enter')$('#li').click()};
+  $('#li').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());if(!o.t)throw 0;localStorage.setItem('sm.learn',JSON.stringify(o));learnLoad();status('Memory imported. Re-run detection to use it.')}catch{status('That file is not a Site Measure memory file')}renderSide()};
+  $('#lr').onclick=e=>{if(e.target.dataset.sure){LM.t=new Float32Array(NB*3);LM.sites=[];LM.fixes=0;learnSave();renderSide()}else{e.target.dataset.sure=1;e.target.textContent='Click again to erase memory'}};
+  $('#un').onclick=undo;$('#cp').onclick=copySummary;$('#sv').onclick=saveImage;$('#pr').onclick=()=>print();
+  $('#rr').onclick=async()=>{S.params.veg=0.11-$('#pv').value/100*0.10;S.params.conc=+$('#pc').value;status('Detecting surfaces…');await tick();classify();status('');draw();renderSide()};
+}
+function summary(){const t=S.last;return[`${S.addr} (${S.year} aerial)`,...CL.filter(c=>c[0]!==0).map(([id,nm])=>`${nm}: ${fmt(t[id])} sq ft`),`Plowable pavement: ${fmt(t[1]+t[2])} sq ft`,`Entire property: ${fmt(S.propFt)} sq ft`].join('\n')}
+async function copySummary(){try{await navigator.clipboard.writeText(summary());status('Summary copied');setTimeout(()=>status(''),1500)}catch{status('Copy was blocked by the browser')}}
+function saveImage(){const{W,H}=S,lh=34,c=document.createElement('canvas');c.width=W;c.height=H+lh*(CL.length+2)+20;const k=c.getContext('2d');
+  k.fillStyle='#fff';k.fillRect(0,0,c.width,c.height);k.drawImage(S.base,0,0,W,H);k.globalAlpha=S.opacity;k.drawImage(S.ovc,0,0);k.globalAlpha=1;
+  k.font='bold 22px Manrope,sans-serif';k.fillStyle='#101418';let y=H+lh;k.fillText(S.addr,16,y);k.font='20px Manrope,sans-serif';
+  const t=S.last;for(const[id,nm,co]of CL.filter(c=>c[0]!==0)){y+=lh;k.fillStyle=co;k.fillRect(16,y-18,20,20);k.strokeRect(16,y-18,20,20);k.fillStyle='#101418';k.fillText(`${nm}: ${fmt(t[id])} sq ft`,46,y)}
+  y+=lh;k.font='bold 20px Manrope,sans-serif';k.fillText(`Entire property: ${fmt(S.propFt)} sq ft`,16,y);
+  const a=document.createElement('a');a.download=S.addr.replace(/[^\w]+/g,'_')+'.png';a.href=c.toDataURL('image/png');a.click()}
+function saveRecent(){const t=totals(),list=store.get('recent',[]).filter(r=>r.addr!==S.addr);list.unshift({addr:S.addr,plow:Math.round(t[1]+t[2]),date:new Date().toLocaleDateString()});store.set('recent',list.slice(0,8))}
+function renderRecent(){const list=store.get('recent',[]);$('#recent').innerHTML=list.length?'<li class="mute" style="color:#9aa6b2">Recent</li>'+list.map((r,i)=>`<li><button data-r="${i}">${esc(r.addr)} · ${fmt(r.plow)} sq ft plowable · ${esc(r.date)}</button></li>`).join(''):'';
+  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{$('#addr').value=list[+b.dataset.r].addr;find($('#addr').value)})}
+$('#f').addEventListener('submit',e=>{e.preventDefault();const a=$('#addr').value.trim();if(a&&S.mode!=='busy')find(a)});
+renderRecent();
+if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
