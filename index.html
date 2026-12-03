@@ -37,8 +37,11 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}
 #mapwrap{position:relative;background:#0c0f12;min-height:420px;overflow:hidden}
 #map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 #map.paint{cursor:crosshair}
-#status{position:absolute;left:12px;bottom:12px;background:rgba(16,20,24,.85);color:#fff;padding:6px 10px;border-radius:6px;font-size:14px;max-width:calc(100% - 24px)}
+#status{position:absolute;left:12px;bottom:12px;background:rgba(16,20,24,.85);color:#fff;padding:6px 10px;border-radius:6px;font-size:14px;max-width:calc(100% - 170px)}
 #status:empty{display:none}
+#ovt{position:absolute;right:12px;bottom:12px;background:rgba(16,20,24,.85);color:#fff;border-color:#4a5560;min-height:44px}
+#ovt[aria-pressed=false]{background:#ffd23f;color:#101418;border-color:#ffd23f}
+#ovt[hidden]{display:none}
 #hint{position:absolute;top:12px;left:12px;right:12px;background:rgba(16,20,24,.85);color:#fff;padding:8px 12px;border-radius:8px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #hint:empty{display:none}
 #hint button{min-height:34px;padding:5px 12px}
@@ -82,6 +85,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600}
     <div id="empty"><div><h2>Enter a Virginia address</h2><div>The tool finds the parcel, pulls the latest state aerial photos, and measures lots, concrete, sidewalks and grass.</div><ul id="recent"></ul></div></div>
     <div id="hint"></div>
     <div id="status"></div>
+    <button id="ovt" class="noprint" hidden aria-pressed="true" title="Show or hide the colors (H key)">Hide colors</button>
   </div>
   <aside id="side">
     <p class="mute">Results show here after you measure a property.</p>
@@ -122,7 +126,7 @@ async function getJSON(u,ms){const ac=new AbortController(),to=ms?setTimeout(()=
 async function getImg(u){const r=await fetch(u);if(!r.ok)throw new Error('Imagery error '+r.status);return createImageBitmap(await r.blob())}
 
 // ---------- state ----------
-const S={mode:'empty',parcels:[],sel:new Set(),view:{s:1,tx:0,ty:0},tool:'pan',brushCls:3,wandTol:1.6,brushFt:6,opacity:.6,hidden:new Set(),undo:[],
+const S={mode:'empty',parcels:[],sel:new Set(),view:{s:1,tx:0,ty:0},tool:'pan',brushCls:3,wandTol:1.6,brushFt:6,opacity:.6,showOv:true,hidden:new Set(),undo:[],
   rates:store.get('rates',{lot:12,walk:4,width:5}),params:{veg:.05,conc:165}};
 const cv=$('#map'),ctx=cv.getContext('2d');
 
@@ -288,7 +292,8 @@ function fit(){const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.wid
   const iw=S.mode==='result'?S.W:1000,ih=S.mode==='result'?S.H:1000,s=Math.min(r.width/iw,r.height/ih)*.94;S.view={s,tx:(r.width-iw*s)/2,ty:(r.height-ih*s)/2};draw()}
 function draw(){const dpr=devicePixelRatio||1,{s,tx,ty}=S.view;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);if(!S.base)return;
   ctx.setTransform(dpr*s,0,0,dpr*s,dpr*tx,dpr*ty);ctx.imageSmoothingQuality='high';
-  if(S.mode==='result'){ctx.drawImage(S.base,0,0,S.W,S.H);if(S.ovc){ctx.globalAlpha=S.opacity;ctx.drawImage(S.ovc,0,0);ctx.globalAlpha=1}
+  $('#ovt').hidden=S.mode!=='result';
+  if(S.mode==='result'){ctx.drawImage(S.base,0,0,S.W,S.H);if(S.ovc&&S.showOv){ctx.globalAlpha=S.opacity;ctx.drawImage(S.ovc,0,0);ctx.globalAlpha=1}
     outline(S.parcels.filter(p=>S.selIds.includes(p.id)),S.bb,S.res,'#ff8a00',null)}
   else{ctx.drawImage(S.base,0,0,1000,1000);outline(S.parcels.filter(p=>p.id!=='Custom boundary'),S.ovBB,S.ovRes,'#ffffff',S.draft?new Set():S.sel);
     if(S.draft&&S.draft.length){const s=S.view.s;ctx.beginPath();S.draft.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));if(S.draft.length>2)ctx.closePath();
@@ -349,7 +354,10 @@ function wand(e){const[fx,fy]=toImg(e),{W,H,cls,parcel,bldg,rgb,nd,lumS}=S,sx=Ma
   learnFix(ch,1);S.undo.push(ch);LM.fixes++;learnSave();paintRect(x0,y0,x1+1,y1+1);draw();renderSide();
   status(`Marked ${fmt(ch.size*S.px2)} sq ft as ${CL.find(z=>z[0]===c)[1]}. Too much or too little? Undo and change Detect range.`);setTimeout(()=>status(''),4000)}
 function undo(){const ch=S.undo.pop();if(!ch)return;learnFix(ch,-1);for(const[i,v]of ch)S.cls[i]=v;LM.fixes=Math.max(0,LM.fixes-1);learnSave();paintRect(0,0,S.W,S.H);draw();renderSide()}
-addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z'&&S.mode==='result'){e.preventDefault();undo()}});
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z'&&S.mode==='result'){e.preventDefault();undo()}
+  else if((e.key==='h'||e.key==='H')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&S.mode==='result'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)){e.preventDefault();toggleOv()}});
+function toggleOv(){S.showOv=!S.showOv;const b=$('#ovt');b.setAttribute('aria-pressed',S.showOv);b.textContent=S.showOv?'Hide colors':'Show colors';draw()}
+$('#ovt').onclick=toggleOv;
 new ResizeObserver(()=>{if(S.base)fit()}).observe($('#mapwrap'));
 
 // ---------- side panel ----------
